@@ -7,6 +7,7 @@ import selectors
 import socket
 import stat
 import struct
+import sys
 from contextlib import ExitStack
 
 DIRECTORY = "/run/mapplauncherd-identity"
@@ -19,6 +20,14 @@ def identity(pid):
     with open("/proc/%d/stat" % pid, "rb") as stream:
         fields = stream.read().rsplit(b") ", 1)[1].split()
     return int(fields[1]), int(fields[19])
+
+
+def proc_uid(pid):
+    with open("/proc/%d/status" % pid, "rb") as stream:
+        for line in stream:
+            if line.startswith(b"Uid:"):
+                return int(line.split()[1])
+    raise ValueError("missing process uid")
 
 
 def executable(pid, paths):
@@ -77,6 +86,54 @@ def installed_binary(pid, path, fd):
                     raise ValueError("sandbox application differs from installed binary")
                 offset += len(block)
         return info
+
+
+def native_identity(channel):
+    """Answer one lookup from lipstick on the native identity socket."""
+    peer_pid, peer_uid, peer_gid = CREDENTIALS.unpack(channel.getsockopt(
+        socket.SOL_SOCKET, socket.SO_PEERCRED, CREDENTIALS.size))
+    privileged = grp.getgrnam("privileged").gr_gid
+    peer_path = os.readlink("/proc/%d/exe" % peer_pid)
+    if (peer_gid != privileged or peer_path != "/usr/bin/lipstick"
+            or not os.path.samestat(os.stat("/proc/%d/exe" % peer_pid),
+                                     os.stat(peer_path))):
+        raise ValueError("unexpected native lookup caller")
+
+    channel.settimeout(1.0)
+    request = b""
+    while b"\n" not in request and len(request) <= 128:
+        part = channel.recv(129 - len(request))
+        if not part:
+            break
+        request += part
+    if len(request) > 128 or request.count(b"\n") != 1:
+        raise ValueError("invalid native lookup request")
+    fields = request[:-1].split(b" ")
+    if len(fields) != 2 or any(not field or not field.isdigit()
+                               or str(int(field)).encode() != field for field in fields):
+        raise ValueError("invalid native lookup request")
+    pid, start = (int(field) for field in fields)
+    if pid <= 1 or proc_uid(pid) != peer_uid or identity(pid)[1] != start:
+        raise ValueError("stale native lookup process")
+
+    path = os.readlink("/proc/%d/exe" % pid)
+    if (not path.startswith("/usr/bin/") or "/" in path[len("/usr/bin/"):]
+            or path.endswith("/sailfish-qml") or path.endswith("/invoker")
+            or path.endswith("/sailjail")):
+        raise ValueError("non-native executable")
+    proc_fd = os.open("/proc/%d/exe" % pid, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        if os.pread(proc_fd, 4, 0) != b"\x7fELF":
+            raise ValueError("native executable is not ELF")
+        installed = installed_binary(pid, path.encode(), proc_fd)
+        source = os.fstat(proc_fd)
+        if (identity(pid)[1] != start or os.readlink("/proc/%d/exe" % pid) != path
+                or not os.path.samestat(source, os.stat("/proc/%d/exe" % pid))
+                or not os.path.samestat(installed, os.stat(path))):
+            raise ValueError("native process changed")
+        channel.sendall(b"%d\n%d\n%s" % (installed.st_dev, installed.st_ino, path.encode()))
+    finally:
+        os.close(proc_fd)
 
 
 class Launch:
@@ -161,6 +218,13 @@ def receive(channel, bootstrap, uid, birth, poller, launches):
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--native":
+        with socket.socket(fileno=0) as channel:
+            try:
+                native_identity(channel)
+            except (OSError, ValueError, IndexError, OverflowError, KeyError):
+                pass
+        return
     with socket.socket(fileno=0) as channel, selectors.DefaultSelector() as poller:
         pid, uid, gid = CREDENTIALS.unpack(channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, CREDENTIALS.size))
         if not uid or gid != grp.getgrnam("mapplauncherd-identity").gr_gid:

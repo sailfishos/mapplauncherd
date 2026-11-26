@@ -1,0 +1,16 @@
+[Unit]
+Description=Native application identity lookup
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/libexec/mapplauncherd/booster-identity-writer --native
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+User=root
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/proc /usr
+TimeoutStartSec=2s
+RuntimeMaxSec=3s

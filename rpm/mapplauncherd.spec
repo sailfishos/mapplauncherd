@@ -83,9 +83,10 @@ ln -s ../booster-cgroup-mount.service %{buildroot}%{_unitdir}/multi-user.target.
 install -D -m 0755 scripts/booster-cgroup-mount %{buildroot}/usr/lib/startup/booster-cgroup-mount
 
 install -D -m 0644 scripts/booster-identity-writer %{buildroot}%{_libexecdir}/mapplauncherd/booster-identity-writer
-install -m 0644 rpm/mapplauncherd-identity.socket rpm/mapplauncherd-identity@.service %{buildroot}%{_unitdir}/
+install -m 0644 rpm/mapplauncherd-identity.socket rpm/mapplauncherd-identity@.service rpm/mapplauncherd-native-identity.socket rpm/mapplauncherd-native-identity@.service %{buildroot}%{_unitdir}/
 mkdir -p %{buildroot}%{_unitdir}/sockets.target.wants
 ln -s ../mapplauncherd-identity.socket %{buildroot}%{_unitdir}/sockets.target.wants/
+ln -s ../mapplauncherd-native-identity.socket %{buildroot}%{_unitdir}/sockets.target.wants/
 
 %post -p /sbin/ldconfig
 
@@ -95,11 +96,13 @@ ln -s ../mapplauncherd-identity.socket %{buildroot}%{_unitdir}/sockets.target.wa
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     systemctl start mapplauncherd-identity.socket
+    systemctl start mapplauncherd-native-identity.socket
 fi
 
 %preun identity
 if [ "$1" -eq 0 ] && [ -d /run/systemd/system ]; then
     systemctl stop mapplauncherd-identity.socket
+    systemctl stop mapplauncherd-native-identity.socket
 fi
 
 %postun identity
@@ -138,3 +141,6 @@ fi
 %{_unitdir}/mapplauncherd-identity.socket
 %{_unitdir}/mapplauncherd-identity@.service
 %{_unitdir}/sockets.target.wants/mapplauncherd-identity.socket
+%{_unitdir}/mapplauncherd-native-identity.socket
+%{_unitdir}/mapplauncherd-native-identity@.service
+%{_unitdir}/sockets.target.wants/mapplauncherd-native-identity.socket
