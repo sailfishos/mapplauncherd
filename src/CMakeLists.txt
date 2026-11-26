@@ -10,3 +10,5 @@ add_subdirectory(booster-generic)
 # Sub build: single-instance binary / library
 add_subdirectory(single-instance)
 
+
+add_subdirectory(identity-client)

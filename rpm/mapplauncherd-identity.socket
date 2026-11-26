@@ -1,0 +1,13 @@
+[Unit]
+Description=Booster launch identity reporting socket
+
+[Socket]
+ListenSequentialPacket=/run/mapplauncherd-identity/report
+Accept=yes
+SocketMode=0660
+SocketGroup=mapplauncherd-identity
+DirectoryMode=0755
+PassCredentials=yes
+
+[Install]
+WantedBy=sockets.target

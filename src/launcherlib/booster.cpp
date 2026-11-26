@@ -26,6 +26,7 @@
 #include "socketmanager.h"
 #include "logger.h"
 #include "report.h"
+#include "identitychannel.h"
 
 #include <cstdlib>
 #include <dlfcn.h>
@@ -549,6 +550,12 @@ void Booster::setEnvironmentBeforeLaunch()
 
 int Booster::launchProcess()
 {
+    // Consume the credentialled endpoint before dropping groups, restoring
+    // dumpability, or loading code from the invoked application.
+    std::string error;
+    if (!IdentityChannel::publish(m_appData->fileName(), &error))
+        throw std::runtime_error(std::string("Booster: publishing identity failed: ") + error + "\n");
+
     setEnvironmentBeforeLaunch();
 
     // Load the application and find out the address of main()
@@ -591,7 +598,8 @@ void* Booster::loadMain()
         dlopenFlags |= RTLD_DEEPBIND;
 #endif
 
-    // Load the application as a library
+    // Use the application pathname so the dynamic linker resolves $ORIGIN
+    // relative to the actual application directory.
     void * module = dlopen(m_appData->fileName().c_str(), dlopenFlags);
 
     if (!module)

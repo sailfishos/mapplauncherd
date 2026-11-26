@@ -41,6 +41,18 @@ Requires:   %{name} = %{version}-%{release}
 Scripts and services files for application launcher to mount
 booster cgroup at startup.
 
+%package identity
+Summary:    Authenticated application identity reporting for Silica boosters
+Requires:   %{name} = %{version}-%{release}
+Requires:   python3-base
+Requires(pre): shadow-utils
+
+%description identity
+Collects process-lifetime launch records for application window auditing.
+
+%pre identity
+getent group mapplauncherd-identity >/dev/null || groupadd -r mapplauncherd-identity
+
 %prep
 %autosetup -n %{name}-%{version}
 
@@ -70,9 +82,30 @@ ln -s ../booster-cgroup-mount.service %{buildroot}%{_unitdir}/multi-user.target.
 
 install -D -m 0755 scripts/booster-cgroup-mount %{buildroot}/usr/lib/startup/booster-cgroup-mount
 
+install -D -m 0644 scripts/booster-identity-writer %{buildroot}%{_libexecdir}/mapplauncherd/booster-identity-writer
+install -m 0644 rpm/mapplauncherd-identity.socket rpm/mapplauncherd-identity@.service %{buildroot}%{_unitdir}/
+mkdir -p %{buildroot}%{_unitdir}/sockets.target.wants
+ln -s ../mapplauncherd-identity.socket %{buildroot}%{_unitdir}/sockets.target.wants/
+
 %post -p /sbin/ldconfig
 
 %postun -p /sbin/ldconfig
+
+%post identity
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl start mapplauncherd-identity.socket
+fi
+
+%preun identity
+if [ "$1" -eq 0 ] && [ -d /run/systemd/system ]; then
+    systemctl stop mapplauncherd-identity.socket
+fi
+
+%postun identity
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi
 
 %files
 %license COPYING.LESSER
@@ -97,3 +130,11 @@ install -D -m 0755 scripts/booster-cgroup-mount %{buildroot}/usr/lib/startup/boo
 # Intentionally hardcoded so that this always lives in the same place
 %dir /usr/lib/startup
 /usr/lib/startup/booster-cgroup-mount
+
+
+%files identity
+%attr(2755,root,mapplauncherd-identity) %{_libexecdir}/mapplauncherd/booster-identity-client
+%{_libexecdir}/mapplauncherd/booster-identity-writer
+%{_unitdir}/mapplauncherd-identity.socket
+%{_unitdir}/mapplauncherd-identity@.service
+%{_unitdir}/sockets.target.wants/mapplauncherd-identity.socket

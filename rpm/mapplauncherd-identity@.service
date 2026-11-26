@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect launch identities from a Silica booster
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/libexec/mapplauncherd/booster-identity-writer
+StandardInput=socket
+StandardOutput=journal
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/mapplauncherd-identity
+ProtectHome=read-only

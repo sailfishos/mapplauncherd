@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Collect launch records for one authenticated invocation of the bootstrap client."""
+import array
+import grp
+import os
+import selectors
+import socket
+import stat
+import struct
+from contextlib import ExitStack
+
+DIRECTORY = "/run/mapplauncherd-identity"
+LIBEXEC = "/usr/libexec/mapplauncherd/"
+BOOSTERS = (LIBEXEC + "booster-silica-qt5", LIBEXEC + "booster-silica-media")
+CREDENTIALS = struct.Struct("3i")
+
+
+def identity(pid):
+    with open("/proc/%d/stat" % pid, "rb") as stream:
+        fields = stream.read().rsplit(b") ", 1)[1].split()
+    return int(fields[1]), int(fields[19])
+
+
+def executable(pid, paths):
+    running = os.stat("/proc/%d/exe" % pid)
+    return any(os.path.samestat(running, os.stat(path)) for path in paths)
+
+
+def check_sender(pid, bootstrap, birth):
+    parent, start = identity(pid)
+    if not executable(pid, BOOSTERS) or not executable(parent, BOOSTERS):
+        raise ValueError("unexpected booster executable")
+    # Shared boosters exec in place. Per-application boosters are descendants
+    # of the fixed Sailjail command started in place of the bootstrap client.
+    if parent != bootstrap:
+        parent = identity(parent)[0]
+        while parent != bootstrap:
+            if parent <= 1 or not executable(parent, ("/usr/bin/firejail", "/usr/bin/sailjail")):
+                raise ValueError("unexpected booster ancestry")
+            parent = identity(parent)[0]
+        if not executable(bootstrap, ("/usr/bin/firejail", "/usr/bin/sailjail")):
+            raise ValueError("unexpected sandbox launcher")
+    if identity(bootstrap)[1] != birth:
+        raise ValueError("bootstrap lifetime changed")
+    return start
+
+
+def installed_binary(pid, path, fd):
+    if (not path.startswith(b"/") or b"\0" in path or b"\n" in path
+            or any(part in (b"", b".", b"..") for part in path.split(b"/")[1:])):
+        raise ValueError("invalid application path")
+    current = b"/"
+    for part in path.split(b"/")[1:]:
+        current = os.path.join(current, part)
+        info = os.lstat(current)
+        if stat.S_ISLNK(info.st_mode) or info.st_uid or info.st_mode & 0o022:
+            raise ValueError("mutable application path")
+    source = os.fstat(fd)
+    if (not stat.S_ISREG(source.st_mode) or source.st_uid or source.st_mode & 0o022
+            or not os.path.samestat(source, os.stat(b"/proc/%d/root" % pid + path))):
+        raise ValueError("application descriptor differs from the peer's executable path")
+    # Sailjail --private-bin can copy an ELF onto a private filesystem.
+    # Require identical bytes from the two opened files before binding the
+    # sandbox inode to the installed one. Never read a device or FIFO.
+    installed_fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(installed_fd, "rb") as installed:
+        info = os.fstat(installed.fileno())
+        if (not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o111
+                or info.st_uid or info.st_mode & 0o022 or not info.st_size
+                or source.st_size != info.st_size):
+            raise ValueError("invalid installed application")
+        if not os.path.samestat(source, info):
+            offset = 0
+            while offset < info.st_size:
+                block = installed.read(min(131072, info.st_size - offset))
+                if not block or os.pread(fd, len(block), offset) != block:
+                    raise ValueError("sandbox application differs from installed binary")
+                offset += len(block)
+        return info
+
+
+class Launch:
+    def __init__(self, resources, poller, pid, start, path, fds):
+        self.pid = pid
+        self.start = start
+        self.booster = os.stat("/proc/%d/exe" % pid)
+        self.installed = installed_binary(pid, path, fds[0])
+        self.path = path
+        self.binary = resources.enter_context(os.fdopen(os.dup(fds[0]), "rb"))
+        self.loaded = os.fstat(self.binary.fileno())
+        self.pidfd = os.dup(fds[1])
+        resources.callback(os.close, self.pidfd)
+        self.listener = resources.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+        name = "%s/%d-%d" % (DIRECTORY, pid, start)
+        self.listener.bind(name)
+        resources.callback(os.unlink, name)
+        os.chmod(name, 0o666)
+        self.listener.listen(8)
+        self.listener.setblocking(False)
+        for key in (self.pidfd, self.listener):
+            poller.register(key, selectors.EVENT_READ, self)
+            resources.callback(poller.unregister, key)
+
+    def mapped(self):
+        # A PID lifetime survives exec. Require the original booster and a live
+        # executable mapping of the attested ELF each time Home asks.
+        if (identity(self.pid)[1] != self.start
+                or not os.path.samestat(self.booster, os.stat("/proc/%d/exe" % self.pid))
+                or not os.path.samestat(self.installed, os.stat(self.path))):
+            return False
+        with open("/proc/%d/maps" % self.pid, "rb") as maps:
+            for line in maps:
+                fields = line.split(None, 5)
+                if len(fields) >= 5 and b"x" in fields[1] and int(fields[4]) == self.loaded.st_ino:
+                    major, minor = (int(n, 16) for n in fields[3].split(b":"))
+                    if os.makedev(major, minor) == self.loaded.st_dev:
+                        return True
+        return False
+
+    def answer(self):
+        peer, _ = self.listener.accept()
+        with peer:
+            if self.mapped():
+                peer.setblocking(False)
+                peer.sendall(b"%d\n%d\n" % (self.installed.st_dev, self.installed.st_ino) + self.path)
+
+
+def receive(channel, bootstrap, uid, birth, poller, launches):
+    fds = array.array("i")
+    size = socket.CMSG_SPACE(CREDENTIALS.size) + socket.CMSG_SPACE(3 * fds.itemsize)
+    data, control, flags, _ = channel.recvmsg(4096, size, socket.MSG_CMSG_CLOEXEC)
+    credentials = None
+    try:
+        for level, kind, value in control:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                fds.frombytes(value[:len(value) // fds.itemsize * fds.itemsize])
+            elif level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS:
+                credentials = CREDENTIALS.unpack(value)
+        if not data:
+            poller.unregister(channel)
+            return
+        if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC) or len(fds) != 3:
+            raise ValueError("invalid launch message")
+        if not credentials or credentials[1] != uid:
+            raise ValueError("wrong launch credentials")
+        pid = credentials[0]
+        # fdinfo reports the referenced task in the writer's PID namespace.
+        with open("/proc/self/fdinfo/%d" % fds[1], "rb") as stream:
+            if not any(line.split() == [b"Pid:", str(pid).encode()] for line in stream):
+                raise ValueError("pidfd does not refer to sender")
+        start = check_sender(pid, bootstrap, birth)
+        with socket.socket(fileno=os.dup(fds[2])) as reply, ExitStack() as resources:
+            if reply.family != socket.AF_UNIX or reply.type != socket.SOCK_DGRAM:
+                raise ValueError("invalid reply socket")
+            launch = Launch(resources, poller, pid, start, data, fds)
+            reply.send(b"K", socket.MSG_DONTWAIT)
+            launches[launch.pidfd] = resources.pop_all()
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+def main():
+    with socket.socket(fileno=0) as channel, selectors.DefaultSelector() as poller:
+        pid, uid, gid = CREDENTIALS.unpack(channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, CREDENTIALS.size))
+        if not uid or gid != grp.getgrnam("mapplauncherd-identity").gr_gid:
+            raise ValueError("unexpected bootstrap credentials")
+        birth = identity(pid)[1]
+        channel.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
+        poller.register(channel, selectors.EVENT_READ)
+        launches = {}
+        try:
+            while poller.get_map():
+                for key, _ in poller.select():
+                    if key.fileobj is channel:
+                        try:
+                            receive(channel, pid, uid, birth, poller, launches)
+                        except (OSError, ValueError) as error:
+                            print("Rejected booster launch:", error, flush=True)
+                    elif key.fd in launches:
+                        launches.pop(key.fd).close()
+                    elif key.data.pidfd in launches:
+                        try:
+                            key.data.answer()
+                        except (OSError, ValueError):
+                            # The window or connection can disappear during lookup.
+                            pass
+        finally:
+            for resources in launches.values():
+                resources.close()
+
+
+if __name__ == "__main__":
+    main()
