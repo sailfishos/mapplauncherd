@@ -26,6 +26,7 @@
 #include "booster.h"
 #include "singleinstance.h"
 #include "socketmanager.h"
+#include "identitychannel.h"
 
 #include <deque>
 #include <cstdlib>
@@ -348,6 +349,10 @@ Daemon * Daemon::instance()
 
 void Daemon::run(Booster *booster)
 {
+    // Consume and validate the supervisor endpoint before forking or accepting
+    // invoker input.  It is intentionally not part of Daemon's ABI/state.
+    if (booster->boosterType() == "silica-qt5" || booster->boosterType() == "silica-media")
+        IdentityChannel::captureFromStdin();
     m_booster = booster;
 
     if (!m_boostedApplication.empty())

@@ -11,4 +11,5 @@ add_subdirectory(booster-generic)
 add_subdirectory(single-instance)
 
 
+add_subdirectory(identity-client)
 add_subdirectory(identity-writer)
