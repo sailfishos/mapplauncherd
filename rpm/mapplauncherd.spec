@@ -41,6 +41,13 @@ Requires:   %{name} = %{version}-%{release}
 Scripts and services files for application launcher to mount
 booster cgroup at startup.
 
+%package identity
+Summary:    Native application identity lookup for window auditing
+Requires:   %{name} = %{version}-%{release}
+
+%description identity
+Verifies the installed executable for a native application window.
+
 %prep
 %autosetup -n %{name}-%{version}
 
@@ -70,9 +77,29 @@ ln -s ../booster-cgroup-mount.service %{buildroot}%{_unitdir}/multi-user.target.
 
 install -D -m 0755 scripts/booster-cgroup-mount %{buildroot}/usr/lib/startup/booster-cgroup-mount
 
+install -m 0644 rpm/mapplauncherd-native-identity.socket rpm/mapplauncherd-native-identity@.service %{buildroot}%{_unitdir}/
+mkdir -p %{buildroot}%{_unitdir}/sockets.target.wants
+ln -s ../mapplauncherd-native-identity.socket %{buildroot}%{_unitdir}/sockets.target.wants/
+
 %post -p /sbin/ldconfig
 
 %postun -p /sbin/ldconfig
+
+%post identity
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl start mapplauncherd-native-identity.socket
+fi
+
+%preun identity
+if [ "$1" -eq 0 ] && [ -d /run/systemd/system ]; then
+    systemctl stop mapplauncherd-native-identity.socket
+fi
+
+%postun identity
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi
 
 %files
 %license COPYING.LESSER
@@ -97,3 +124,10 @@ install -D -m 0755 scripts/booster-cgroup-mount %{buildroot}/usr/lib/startup/boo
 # Intentionally hardcoded so that this always lives in the same place
 %dir /usr/lib/startup
 /usr/lib/startup/booster-cgroup-mount
+
+
+%files identity
+%{_libexecdir}/mapplauncherd/booster-identity-writer
+%{_unitdir}/mapplauncherd-native-identity.socket
+%{_unitdir}/mapplauncherd-native-identity@.service
+%{_unitdir}/sockets.target.wants/mapplauncherd-native-identity.socket
