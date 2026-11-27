@@ -59,6 +59,29 @@ name of the application. Then the booster process waits for a connection
 from the invoker with the information about which application should be
 launched. 
 
+Silica launch identity
+==============================
+
+The optional mapplauncherd-identity package provides launch information for
+window auditing. The companion Silica identity package activates it for the
+shared and per-application silica-qt5 and silica-media services.
+
+The session launcher starts a fixed bootstrap executable. Its setgid group
+permits connecting to the reporting socket. It drops the group before running
+the booster or its normal Sailjail profile. The booster sends the application
+file descriptor to the system writer before calling dlopen() on the installed
+pathname, preserving library lookup relative to the application.
+
+The writer checks the reporting process, its launcher ancestry and its PID
+lifetime. For a Sailjail private binary it also compares the opened copy
+with the installed executable. A window manager can connect to the Unix
+stream socket /run/mapplauncherd-identity/PID-START, with START taken from
+field 22 of /proc/PID/stat. The writer returns the installed device and
+inode as decimal lines followed by the executable path, then closes the
+connection. An empty reply indicates that it could not confirm the original
+booster and the application's executable mapping. The endpoint is removed
+when the process exits.
+
 Contributors
 ==============================
 
