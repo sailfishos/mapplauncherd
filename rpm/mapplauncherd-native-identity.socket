@@ -1,0 +1,12 @@
+[Unit]
+Description=Native application identity lookup socket
+
+[Socket]
+ListenStream=/run/mapplauncherd-identity/native
+SocketMode=0660
+SocketUser=root
+SocketGroup=privileged
+Accept=yes
+
+[Install]
+WantedBy=sockets.target
