@@ -17,6 +17,7 @@ BuildRequires:  pkgconfig(systemd)
 BuildRequires:  pkgconfig(dbus-1)
 BuildRequires:  pkgconfig(libcap)
 BuildRequires:  pkgconfig(glib-2.0)
+BuildRequires:  pkgconfig(libselinux)
 BuildRequires:  cmake
 
 %description

@@ -52,6 +52,7 @@
 #include <libgen.h>
 
 #include <dbus/dbus.h>
+#include <selinux/selinux.h>
 
 #include "coverage.h"
 
@@ -61,6 +62,55 @@ static std::string basename(const std::string &str)
 {
     return str.substr(str.find_last_of("/") + 1);
 }
+
+/* Each booster child serves one launched process. Capture the invoker context
+ * before its socket closes; never accept a context supplied in the protocol. */
+static std::string invokerSelinuxContext;
+
+static bool captureInvokerSelinuxContext(int socketFd)
+{
+    invokerSelinuxContext.clear();
+    const int enabled = is_selinux_enabled();
+    if (enabled == 0)
+        return true;
+    if (enabled < 0)
+        return false;
+
+    char *context = nullptr;
+    if (getpeercon_raw(socketFd, &context) < 0 || !context || !*context) {
+        if (context)
+            freecon(context);
+        return false;
+    }
+    invokerSelinuxContext.assign(context);
+    freecon(context);
+    return true;
+}
+
+static bool applyInvokerSelinuxContext()
+{
+    if (invokerSelinuxContext.empty())
+        return true;
+    const int enabled = is_selinux_enabled();
+    if (enabled == 0)
+        return true;
+    if (enabled < 0)
+        return false;
+
+    char *current = nullptr;
+    if (getcon_raw(&current) < 0 || !current) {
+        if (current)
+            freecon(current);
+        return false;
+    }
+    const bool alreadySet = invokerSelinuxContext == current;
+    freecon(current);
+    if (alreadySet)
+        return true;
+
+    return setcon_raw(invokerSelinuxContext.c_str()) == 0;
+}
+
 
 struct AppIdentifiers
 {
@@ -297,6 +347,11 @@ bool Booster::receiveDataFromInvoker(int socketFd)
 
     // Accept a new invocation.
     if (m_connection->accept(m_appData)) {
+        if (!captureInvokerSelinuxContext(m_connection->getFd())) {
+            Logger::logError("Booster: Couldn't capture invoker SELinux context\n");
+            m_connection->close();
+            return false;
+        }
         // Receive application data from the invoker
         if (!m_connection->receiveApplicationData(m_appData)) {
             m_connection->close();
@@ -542,6 +597,10 @@ void Booster::setEnvironmentBeforeLaunch()
                 exit(EXIT_FAILURE);
             }
         }
+    }
+
+    if (!applyInvokerSelinuxContext()) {
+        throw std::runtime_error("Booster: Couldn't apply invoker SELinux context\n");
     }
 
     Logger::logDebug("Booster: launching process: '%s' ", m_appData->fileName().c_str());
