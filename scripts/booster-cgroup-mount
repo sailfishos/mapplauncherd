@@ -5,8 +5,11 @@ CGDIR="/sys/fs/cgroup"
 # precondition: cgroup mount must exist
 mountpoint -q $CGDIR || exit 1
 
-# create booster directory
-if [ ! -d $CGDIR/booster ]; then
+# Keep the named booster hierarchy separate from systemd's cgroups.
+# Only the legacy tmpfs needs remounting. The cgroup v2 root must stay writable.
+if [ -f $CGDIR/cgroup.controllers ]; then
+  mkdir -p $CGDIR/booster || exit 1
+elif [ ! -d $CGDIR/booster ]; then
   FAIL=1
   if mount -o remount,rw $CGDIR; then
     if mkdir $CGDIR/booster; then
