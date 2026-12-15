@@ -30,6 +30,12 @@ link_libraries(${GLIB_LDFLAGS} ${DBUS_LDFLAGS} ${LIBDL} "-L/lib -lcap")
 add_library(applauncherd SHARED ${SRC} ${MOC_SRC})
 target_link_libraries(applauncherd ${SYSTEMD_LIBRARIES})
 
+if (WITH_SELINUX)
+    pkg_check_modules(SELINUX REQUIRED IMPORTED_TARGET libselinux)
+    target_compile_definitions(applauncherd PRIVATE WITH_SELINUX)
+    target_link_libraries(applauncherd PkgConfig::SELINUX)
+endif()
+
 set_target_properties(applauncherd PROPERTIES
     VERSION ${PROJECT_VERSION}
     SOVERSION ${PROJECT_VERSION_MAJOR})

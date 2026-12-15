@@ -1,3 +1,5 @@
+%bcond_without selinux
+
 Name:       mapplauncherd
 Summary:    Application launcher for fast startup
 Version:    4.2.16
@@ -17,6 +19,9 @@ BuildRequires:  pkgconfig(systemd)
 BuildRequires:  pkgconfig(dbus-1)
 BuildRequires:  pkgconfig(libcap)
 BuildRequires:  pkgconfig(glib-2.0)
+%if %{with selinux}
+BuildRequires:  pkgconfig(libselinux)
+%endif
 BuildRequires:  cmake
 
 %description
@@ -50,7 +55,7 @@ export MEEGO=1
 unset LD_AS_NEEDED
 
 rm -f CMakeCache.txt
-%cmake
+%cmake -DWITH_SELINUX:BOOL=%{with selinux}
 %cmake_build
 
 %install
