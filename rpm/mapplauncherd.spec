@@ -47,7 +47,7 @@ Requires:   %{name} = %{version}-%{release}
 Requires(pre): shadow-utils
 
 %description identity
-Collects process-lifetime launch records for application window auditing.
+Collects launch records for window auditing and Secrets ownership checks.
 
 %pre identity
 getent group mapplauncherd-identity >/dev/null || groupadd -r mapplauncherd-identity
@@ -122,6 +122,8 @@ fi
 
 %files devel
 %{_includedir}/applauncherd/*
+%{_includedir}/mapplauncherd/identitylookup.h
+%{_libdir}/libmapplauncherdidentity.a
 %{_libdir}/libapplauncherd.so
 %{_libdir}/pkgconfig/*.pc
 

@@ -63,8 +63,9 @@ Silica launch identity
 ==============================
 
 The optional mapplauncherd-identity package provides launch information for
-window auditing. The companion Silica identity package activates it for the
-shared and per-application silica-qt5 and silica-media services.
+window auditing and Secrets ownership checks. The companion Silica identity
+package activates it for the shared and per-application silica-qt5 and
+silica-media services.
 
 The session launcher starts a fixed bootstrap executable. Its setgid group
 permits connecting to the reporting socket. It drops the group before running
@@ -81,6 +82,12 @@ inode as decimal lines followed by the executable path, then closes the
 connection. An empty reply indicates that it could not confirm the original
 booster and the application's executable mapping. The endpoint is removed
 when the process exits.
+
+Consumers can link libmapplauncherdidentity from mapplauncherd-devel and
+call IdentityLookup::lookup(pid, result) from <mapplauncherd/identitylookup.h>.
+It verifies the root peer, process start time and installed file identity.
+A failed lookup supplies no application identity. A shared interpreter alone
+does not identify the application it runs.
 
 Contributors
 ==============================
