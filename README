@@ -62,10 +62,10 @@ launched.
 Silica launch identity
 ==============================
 
-The optional mapplauncherd-identity package provides launch information for
-window auditing and Secrets ownership checks. The companion Silica identity
-package activates it for the shared and per-application silica-qt5 and
-silica-media services.
+The optional mapplauncherd-identity package lets system services verify
+which application a Silica booster launched for a given PID. The companion
+Silica identity package enables reporting for the shared and per-application
+silica-qt5 and silica-media services.
 
 The session launcher starts a fixed bootstrap executable. Its setgid group
 permits connecting to the reporting socket. It drops the group before running
@@ -75,7 +75,7 @@ pathname, preserving library lookup relative to the application.
 
 The writer checks the reporting process, its launcher ancestry and its PID
 lifetime. For a Sailjail private binary it also compares the opened copy
-with the installed executable. A window manager can connect to the Unix
+with the installed executable. A client can connect to the Unix
 stream socket /run/mapplauncherd-identity/PID-START, with START taken from
 field 22 of /proc/PID/stat. The writer returns the installed device and
 inode as decimal lines followed by the executable path, then closes the

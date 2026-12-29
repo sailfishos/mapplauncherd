@@ -51,7 +51,8 @@ Requires:   %{name} = %{version}-%{release}
 Requires(pre): shadow-utils
 
 %description identity
-Collects launch records for window auditing and Secrets ownership checks.
+Lets system services verify which application a Silica booster launched
+for a given PID.
 
 %pre identity
 getent group mapplauncherd-identity >/dev/null || groupadd -r mapplauncherd-identity
