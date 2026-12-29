@@ -20,6 +20,7 @@
 ****************************************************************************/
 
 #include "connection.h"
+#include "identitychannel.h"
 #include "logger.h"
 #include "report.h"
 
@@ -454,6 +455,9 @@ bool Connection::receiveActions()
 
 bool Connection::receiveApplicationData(AppData *appData)
 {
+    // Silica finishes its asynchronous preload before handing us the request.
+    IdentityChannel::endPreload();
+
     // Read magic number
     appData->setOptions(receiveMagic());
     if (appData->options() == -1) {

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
+#include <pwd.h>
 #include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -23,6 +24,7 @@
 
 namespace {
 int identityFd = -1;
+bool preloadConfig = false;
 
 bool sameFile(int fd, const std::string &path)
 {
@@ -98,6 +100,33 @@ void captureFromStdin()
     close(nullFd);
     if (prctl(PR_SET_DUMPABLE, 0) < 0)
         throw std::runtime_error("Cannot protect booster identity socket");
+}
+
+void beginPreload()
+{
+    if (identityFd < 0)
+        return;
+
+    // Qt and GLib cache the config directory before the invoker connects.
+    // Use the session account in the child's own filesystem namespace.
+    // Keep HOME empty and the bootstrap's code and plugin paths unchanged.
+    const uid_t uid = getuid();
+    const passwd *account = getpwuid(uid);
+    if (!uid || !account || account->pw_uid != uid || !account->pw_dir
+            || account->pw_dir[0] != '/' || !account->pw_dir[1])
+        throw std::runtime_error("Cannot determine booster account home");
+    const std::string config = std::string(account->pw_dir) + "/.config";
+    if (setenv("XDG_CONFIG_HOME", config.c_str(), 1) < 0)
+        throw std::runtime_error("Cannot set booster configuration directory");
+    preloadConfig = true;
+}
+
+void endPreload()
+{
+    if (preloadConfig) {
+        unsetenv("XDG_CONFIG_HOME");
+        preloadConfig = false;
+    }
 }
 
 void publish(const std::string &path)
