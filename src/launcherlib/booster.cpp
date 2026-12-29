@@ -209,8 +209,10 @@ void Booster::initialize(int initialArgc, char **initialArgv, int newBoosterLaun
     setBoosterLauncherSocket(newBoosterLauncherSocket);
 
     // Preload stuff
-    if (!m_bootMode)
+    if (!m_bootMode) {
+        IdentityChannel::beginPreload();
         preload();
+    }
 
     // Rename process to temporary booster process name
     std::string temporaryProcessName = "booster [";
