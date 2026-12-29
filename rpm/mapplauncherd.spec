@@ -8,6 +8,10 @@ License:    LGPLv2+
 URL:        https://github.com/sailfishos/mapplauncherd
 Source0:    %{name}-%{version}.tar.bz2
 Source1:    booster-cgroup-mount.service
+Source2:    mapplauncherd-identity.socket
+Source3:    mapplauncherd-identity@.service
+Source4:    mapplauncherd-native-identity.socket
+Source5:    mapplauncherd-native-identity@.service
 Requires:   systemd-user-session-targets
 Requires:   sailjail
 Requires(post): /sbin/ldconfig
@@ -86,7 +90,7 @@ ln -s ../booster-cgroup-mount.service %{buildroot}%{_unitdir}/multi-user.target.
 
 install -D -m 0755 scripts/booster-cgroup-mount %{buildroot}/usr/lib/startup/booster-cgroup-mount
 
-install -m 0644 rpm/mapplauncherd-identity.socket rpm/mapplauncherd-identity@.service rpm/mapplauncherd-native-identity.socket rpm/mapplauncherd-native-identity@.service %{buildroot}%{_unitdir}/
+install -m 0644 %{SOURCE2} %{SOURCE3} %{SOURCE4} %{SOURCE5} %{buildroot}%{_unitdir}/
 mkdir -p %{buildroot}%{_unitdir}/sockets.target.wants
 ln -s ../mapplauncherd-identity.socket %{buildroot}%{_unitdir}/sockets.target.wants/
 ln -s ../mapplauncherd-native-identity.socket %{buildroot}%{_unitdir}/sockets.target.wants/
